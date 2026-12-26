@@ -1,0 +1,63 @@
+# Maintainer: ZauJulio <zaujulio.dev@gmail.com>
+pkgname=linuwu-sense-dkms
+pkgver=1.0.0.r62.73a25ec
+pkgrel=1
+pkgdesc="Acer Laptop WMI Extras Driver (DKMS)"
+arch=('any')
+url="https://github.com/0x7375646F/Linuwu-Sense"
+license=('GPL')
+depends=('dkms')
+optdepends=('linux-headers: for standard kernel'
+            'linux-lts-headers: for lts kernel'
+            'linux-cachyos-headers: for cachyos kernel'
+            'linux-zen-headers: for zen kernel')
+makedepends=('git')
+_commit=73a25ec
+source=("git+https://github.com/0x7375646F/Linuwu-Sense.git#commit=$_commit"
+        "linuwu-sense-check.sh")
+sha256sums=('SKIP'
+            'SKIP')
+
+_srcdir="/usr/src/linuwu-sense-$pkgver"
+
+prepare() {
+    cd "$srcdir/Linuwu-Sense"
+
+    # Kernel 7.2 removed strncpy() from the kernel-internal headers.
+    # These three call sites pass bytes-to-copy (not destination size) and
+    # NUL-terminate by hand, so memcpy is the behavior-preserving swap.
+    # strscpy would be wrong: it treats arg 3 as buffer size (off-by-one
+    # truncation) and stops at the first NUL instead of zero-padding.
+    if grep -q '\bstrncpy(' src/linuwu_sense.c; then
+        sed -i 's/\bstrncpy(/memcpy(/g' src/linuwu_sense.c
+        echo "==> patched: strncpy -> memcpy (kernel 7.2+)"
+    else
+        echo "==> WARNING: no strncpy found; upstream may have fixed this"
+    fi
+
+    # A zero-length sysfs write would otherwise read buf[-1].
+    if ! grep -q 'if(len && ' src/linuwu_sense.c; then
+        sed -i 's/if(\([a-z_]*\)\[len-1\]/if(len \&\& \1[len-1]/g' src/linuwu_sense.c
+        echo "==> patched: zero-length write guard"
+    fi
+}
+
+package() {
+    install -d "$pkgdir$_srcdir"
+    cp -r "$srcdir/Linuwu-Sense/." "$pkgdir$_srcdir/"
+    rm -rf "$pkgdir$_srcdir/.git"
+
+    install -Dm755 "$srcdir/linuwu-sense-check.sh" "$pkgdir/usr/bin/linuwu-sense-check.sh"
+
+    # Generated here so the version can never drift from $pkgver.
+    # Unquoted $vars below are expanded by dkms at build time, not by makepkg.
+    install -Dm644 /dev/stdin "$pkgdir$_srcdir/dkms.conf" <<EOF
+PACKAGE_NAME="linuwu-sense"
+PACKAGE_VERSION="$pkgver"
+BUILT_MODULE_NAME[0]="linuwu_sense"
+BUILT_MODULE_LOCATION[0]="src"
+DEST_MODULE_LOCATION[0]="/kernel/drivers/platform/x86"
+MAKE[0]="make -C \$kernel_source_dir M=\$dkms_tree/\$PACKAGE_NAME/\$PACKAGE_VERSION/build modules"
+AUTOINSTALL="yes"
+EOF
+}

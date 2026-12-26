@@ -1,0 +1,13 @@
+# makepkg working directories
+pkg/
+src/
+
+# built packages
+*.pkg.tar.zst
+*.pkg.tar.xz
+
+# signatures
+*.sig
+
+# makepkg git clone of upstream
+Linuwu-Sense/
